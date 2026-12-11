@@ -1,0 +1,150 @@
+openapi: 3.0.3
+info:
+  title: Retail Supply-Chain & CX Orchestrator API
+  version: "1.0.0"
+  description: >
+    Contract-first OpenAPI schema (per the spec's "Hour 1" team-collaboration
+    requirement), matching app/api/main.py exactly.
+servers:
+  - url: /api/v1
+paths:
+  /chat:
+    post:
+      summary: Main customer-facing chat endpoint
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: Chat response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '401':
+          description: Missing/invalid/expired session token
+  /supervisor/queue:
+    get:
+      summary: List refund requests pending supervisor HITL approval
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Pending HITL queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pending:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RefundRequest'
+  /supervisor/decision:
+    post:
+      summary: Approve or deny a pending HITL refund request
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HitlDecision'
+      responses:
+        '200':
+          description: Updated refund request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundRequest'
+  /smoke-test:
+    post:
+      summary: Verify Claude primary / Ollama fallback reachability post-deploy
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Smoke-test result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  llm_provider:
+                    type: string
+                    enum: [claude, ollama_fallback, mock]
+                  circuit_breaker_state:
+                    type: string
+                    enum: [CLOSED, OPEN, HALF_OPEN]
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    ChatResponse:
+      type: object
+      properties:
+        trace_id:
+          type: string
+        blocked:
+          type: boolean
+        intent:
+          type: string
+          enum: [wismo, return, inventory, out_of_scope]
+        requires_hitl:
+          type: boolean
+        message:
+          type: string
+    HitlDecision:
+      type: object
+      required: [request_id, approve, supervisor_id]
+      properties:
+        request_id:
+          type: string
+        approve:
+          type: boolean
+        supervisor_id:
+          type: string
+    RefundRequest:
+      type: object
+      properties:
+        request_id:
+          type: string
+        order_id:
+          type: string
+        user_id:
+          type: string
+        requested_amount:
+          type: number
+        reason:
+          type: string
+        status:
+          type: string
+          enum: [pending, auto_approved, hitl_pending, hitl_approved, hitl_denied]
+        requires_hitl:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolved_by:
+          type: string
+          nullable: true
