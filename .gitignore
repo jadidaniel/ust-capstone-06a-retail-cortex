@@ -9,3 +9,6 @@ data/*.db-journal
 data/retail_orders.db
 .DS_Store
 .chroma/
+logs/
+ops/redteam_report.json
+ops/go_live_certificate.json
