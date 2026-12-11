@@ -192,13 +192,21 @@ def test_control_15_mcp_pinning_detects_rug_pull(tmp_path, monkeypatch):
 # L5 -------------------------------------------------------------------------
 
 def test_control_16_subprocess_sandbox_runs_isolated():
-    result = run_in_subprocess_sandbox(["echo", "hello"], timeout_seconds=5)
+    # Use the current Python interpreter rather than the POSIX `echo` binary —
+    # `echo` is a shell builtin on Windows (cmd/PowerShell), not a standalone
+    # executable subprocess.run can invoke directly, so this failed on Windows
+    # with "[WinError 2] The system cannot find the file specified". sys.executable
+    # is guaranteed to exist and behave identically on every platform.
+    result = run_in_subprocess_sandbox([sys.executable, "-c", "print('hello')"], timeout_seconds=5)
     assert result["ok"] is True
     assert "hello" in result["stdout"]
 
 
 def test_control_16_subprocess_sandbox_times_out():
-    result = run_in_subprocess_sandbox(["sleep", "5"], timeout_seconds=1)
+    # Same portability fix: `sleep` doesn't exist at all on stock Windows.
+    result = run_in_subprocess_sandbox(
+        [sys.executable, "-c", "import time; time.sleep(5)"], timeout_seconds=1
+    )
     assert result["ok"] is False
     assert result["error"] == "timeout"
 
