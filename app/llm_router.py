@@ -40,10 +40,18 @@ try:
 except ImportError:
     _HAS_HTTPX = False
 
+from app.guardrails.l5_sandbox import check_egress_allowed, EgressBlockedError
 
 PRIMARY_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
 FALLBACK_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
 OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/api/chat")
+
+# Set this to point the primary call at an internal LLM gateway/proxy instead of
+# Anthropic's own endpoint (e.g. a company-run proxy that fronts Claude). Leave
+# unset to use the Anthropic SDK's own default (api.anthropic.com). Whatever host
+# this resolves to MUST also be listed in EXTRA_EGRESS_ALLOWLIST
+# (app/guardrails/l5_sandbox.py), or Control #17 will correctly refuse to call it.
+ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "").strip().rstrip("/") or None
 
 # NOTE on model naming: the original capstone brief writes the primary model as the
 # literal string "claude-haiku-4-5 / claude-sonnet-4-5" (a human-readable either/or,
@@ -152,7 +160,13 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 1200) -> di
     # --- live mode ---
     if _breaker.allow_primary_call():
         try:
-            client = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"], timeout=20.0)
+            target_url = ANTHROPIC_BASE_URL or "https://api.anthropic.com"
+            check_egress_allowed(target_url)  # Control #17 — raises EgressBlockedError if not allowlisted
+
+            client_kwargs = {"api_key": os.environ["ANTHROPIC_API_KEY"], "timeout": 20.0}
+            if ANTHROPIC_BASE_URL:
+                client_kwargs["base_url"] = ANTHROPIC_BASE_URL
+            client = Anthropic(**client_kwargs)
             resp = client.messages.create(
                 model=PRIMARY_MODEL,
                 max_tokens=max_tokens,

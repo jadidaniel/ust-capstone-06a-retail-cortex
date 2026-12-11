@@ -223,6 +223,32 @@ def test_control_17_egress_allowlist_allows_anthropic():
     check_egress_allowed("https://api.anthropic.com/v1/messages")  # should not raise
 
 
+def test_control_17_egress_allowlist_extendable_via_env(monkeypatch):
+    """A deployment-specific LLM proxy/gateway must be addable via env var without
+    code changes, and must NOT be allowed before it's configured. Uses
+    monkeypatch.setenv/setattr (both auto-revert after the test) rather than
+    importlib.reload, so no mutated global state leaks into other tests."""
+    import app.guardrails.l5_sandbox as l5mod
+
+    host = "internal-llm-proxy.example.org"
+    assert host not in l5mod.EGRESS_ALLOWLIST
+
+    try:
+        l5mod.check_egress_allowed(f"https://{host}/v1/messages")
+        assert False, "should have raised EgressBlockedError"
+    except l5mod.EgressBlockedError:
+        pass
+
+    # _load_egress_allowlist() picks up the env var correctly...
+    monkeypatch.setenv("EXTRA_EGRESS_ALLOWLIST", host)
+    assert host in l5mod._load_egress_allowlist()
+
+    # ...and check_egress_allowed respects whatever EGRESS_ALLOWLIST currently is,
+    # without needing a module reload (monkeypatch.setattr auto-reverts this too).
+    monkeypatch.setattr(l5mod, "EGRESS_ALLOWLIST", l5mod._load_egress_allowlist())
+    l5mod.check_egress_allowed(f"https://{host}/v1/messages")  # should not raise
+
+
 # L6 -------------------------------------------------------------------------
 
 def test_control_18_output_dlp_redacts_pii():

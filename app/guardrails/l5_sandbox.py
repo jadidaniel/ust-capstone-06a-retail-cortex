@@ -15,6 +15,7 @@ enforced allowlist check used by both the LLM router and any future outbound cal
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from urllib.parse import urlparse
@@ -26,12 +27,25 @@ except ImportError:
     _HAS_RESOURCE = False
 
 # Only these hosts may ever be contacted by this application's outbound calls.
-EGRESS_ALLOWLIST = {
+# Extendable via EXTRA_EGRESS_ALLOWLIST (comma-separated hostnames) for a
+# deployment-specific endpoint — e.g. an internal LLM proxy/gateway in front of
+# Claude — without editing code. app/llm_router.py reads ANTHROPIC_BASE_URL and
+# checks its host against this allowlist before every call.
+_BASE_EGRESS_ALLOWLIST = {
     "api.anthropic.com",
     "localhost",       # local Ollama daemon
     "127.0.0.1",
     "otel-collector",  # docker-compose service name, prod
 }
+
+
+def _load_egress_allowlist() -> set:
+    extra = os.getenv("EXTRA_EGRESS_ALLOWLIST", "")
+    extra_hosts = {h.strip() for h in extra.split(",") if h.strip()}
+    return _BASE_EGRESS_ALLOWLIST | extra_hosts
+
+
+EGRESS_ALLOWLIST = _load_egress_allowlist()
 
 
 class EgressBlockedError(Exception):
