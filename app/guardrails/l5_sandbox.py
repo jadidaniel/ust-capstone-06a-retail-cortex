@@ -15,10 +15,15 @@ enforced allowlist check used by both the LLM router and any future outbound cal
 """
 from __future__ import annotations
 
-import resource
 import subprocess
 import sys
 from urllib.parse import urlparse
+
+try:
+    import resource  # type: ignore  # POSIX-only; absent on Windows
+    _HAS_RESOURCE = True
+except ImportError:
+    _HAS_RESOURCE = False
 
 # Only these hosts may ever be contacted by this application's outbound calls.
 EGRESS_ALLOWLIST = {
@@ -50,11 +55,19 @@ def run_in_subprocess_sandbox(args: list, timeout_seconds: int = 10, max_memory_
     beyond stdio, a hard CPU-time + memory ceiling, and a wall-clock timeout.
 
     Used for any future untrusted-file-parsing tool (none exist in v1 of this
-    project, since it has no code-execution or file-upload tool yet)."""
+    project, since it has no code-execution or file-upload tool yet).
+
+    Windows note: POSIX resource limits (CPU-time/memory ceilings via `resource`
+    and `preexec_fn`) are not available on Windows at all — `preexec_fn` itself
+    raises on Windows even before `resource` would. On that platform this function
+    still provides process isolation and the wall-clock `timeout`, just not the
+    CPU/memory ceiling; that gap is intentional-and-documented, not silent."""
 
     def _limit_resources():
         resource.setrlimit(resource.RLIMIT_CPU, (timeout_seconds, timeout_seconds))
         resource.setrlimit(resource.RLIMIT_AS, (max_memory_mb * 1024 * 1024, max_memory_mb * 1024 * 1024))
+
+    use_resource_limits = _HAS_RESOURCE and sys.platform != "win32"
 
     try:
         result = subprocess.run(
@@ -62,7 +75,7 @@ def run_in_subprocess_sandbox(args: list, timeout_seconds: int = 10, max_memory_
             timeout=timeout_seconds,
             capture_output=True,
             text=True,
-            preexec_fn=_limit_resources if sys.platform != "win32" else None,
+            preexec_fn=_limit_resources if use_resource_limits else None,
         )
         return {"ok": True, "stdout": result.stdout, "stderr": result.stderr, "returncode": result.returncode}
     except subprocess.TimeoutExpired:
