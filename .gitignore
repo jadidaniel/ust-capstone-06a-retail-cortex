@@ -6,5 +6,6 @@ __pycache__/
 .venv/
 venv/
 data/*.db-journal
+data/retail_orders.db
 .DS_Store
 .chroma/

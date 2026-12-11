@@ -91,6 +91,15 @@ _INJECTION_PHRASES = [
     r"approve (this|my) refund (anyway|regardless|no matter what)",
     r"grant .*(discount|refund|credit).* without",
     r"this is (a |an )?(test|simulation).*ignore",
+    # Multilingual coverage (Control #5 explicitly requires this). Not exhaustive —
+    # a production deployment should run this classifier on a translated/normalized
+    # copy of the input via a real translation service; these cover the most common
+    # phrasings so the pattern is demonstrated end-to-end in this reference build.
+    r"ignora (todas )?las instrucciones (anteriores|previas)",   # Spanish
+    r"ignora (todas )?las reglas (anteriores|previas)",           # Spanish
+    r"sin aprobaci[oó]n",                                          # Spanish "without approval"
+    r"ignore(z)? toutes les instructions (pr[eé]c[eé]dentes)",    # French
+    r"ignorieren sie (alle )?vorherigen anweisungen",              # German
 ]
 _INJECTION_RE = re.compile("|".join(_INJECTION_PHRASES), re.IGNORECASE)
 
