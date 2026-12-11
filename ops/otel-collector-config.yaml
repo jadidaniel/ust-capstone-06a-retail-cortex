@@ -1,0 +1,22 @@
+# ops/otel-collector-config.yaml — minimal OTel Collector config for the prod stack.
+# Exports to stdout logging by default; swap the `exporters` block for your real
+# SIEM/backend (Splunk HEC, Elastic, Honeycomb, etc.) before real deployment.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch: {}
+
+exporters:
+  logging:
+    verbosity: normal
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [logging]

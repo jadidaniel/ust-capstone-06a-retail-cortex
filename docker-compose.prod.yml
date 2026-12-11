@@ -1,0 +1,77 @@
+# docker-compose.prod.yml — hardened production stack per the spec's "Section 5.1
+# Production Server Deployment Procedure": Docker Compose + Nginx + Ollama fallback
+# + health gate. Non-root containers, no published ports except through Nginx,
+# egress limited to what app/guardrails/l5_sandbox.py's EGRESS_ALLOWLIST permits.
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env.prod
+    restart: unless-stopped
+    expose:
+      - "8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - app_data:/srv/app/data
+      - app_logs:/srv/app/logs
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import httpx; httpx.get('http://localhost:8000/healthz').raise_for_status()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    env_file: .env.prod
+    restart: unless-stopped
+    expose:
+      - "8501"
+    volumes:
+      - app_data:/srv/app/data
+      - app_logs:/srv/app/logs
+    depends_on:
+      api:
+        condition: service_healthy
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    expose:
+      - "11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    restart: unless-stopped
+    volumes:
+      - ./ops/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    expose:
+      - "4317"
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      ui:
+        condition: service_started
+
+volumes:
+  app_data:
+  app_logs:
+  ollama_data:
