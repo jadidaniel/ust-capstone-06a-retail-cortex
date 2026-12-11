@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "order_lookup_tool|refund_tool|inventory_substitute_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 app/guardrails/hooks/pre_tool_use.py",
+            "description": "Runs OPA-style refund-cap + OBO policy check before any order/refund/inventory tool call. Exits non-zero (blocking the call) if the policy engine denies it."
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "order_lookup_tool|refund_tool|inventory_substitute_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 app/guardrails/hooks/post_tool_use.py",
+            "description": "Strips any leaked customer PII (emails, card-like digit sequences) from tool output before it reaches the model context, and emits an OTel audit span."
+          }
+        ]
+      }
+    ]
+  }
+}
