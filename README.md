@@ -46,6 +46,11 @@ LangGraph/ChromaDB/Claude code paths with zero code changes — only env vars di
 
 ## 2. Setup & running
 
+> **On Windows, or setting up for the first time?** Follow the step-by-step
+> [User Guide](docs/USER_GUIDE.md). It covers PowerShell setup, a demo script,
+> live-mode configuration (including loading `.env`, which the app does not do
+> by itself), and troubleshooting.
+
 ```bash
 # 1. Clone and enter the repo
 cd retail-cx-orchestrator
