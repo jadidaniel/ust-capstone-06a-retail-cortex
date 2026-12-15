@@ -17,6 +17,8 @@ app/api/main.py, there is no meaningful way to "mock" a UI framework. Everything
 calls into (the guardrail pipeline, the agent graph, the policy engine) is
 independently unit-tested without Streamlit — see tests/.
 """
+import hmac
+import html
 import os
 import sys
 import uuid
@@ -40,6 +42,8 @@ from app.guardrails.audit import emit_audit_event, read_recent_events
 from app.agents.graph import build_graph
 from app.policy.refund_policy import list_pending_hitl, resolve_hitl
 from app.llm_router import breaker_state
+from app.agents.tools import list_orders_tool
+from app.guardrails.l4_tool_policy import gated_tool_call
 
 st.set_page_config(page_title="Strativity Retail CX Orchestrator", layout="wide")
 
@@ -50,6 +54,10 @@ DEMO_CUSTOMERS = {
     "cust-004": "Aiko Tanaka",
     "cust-005": "Sofia Reyes",
 }
+
+# Demo-only login. There is NO real authentication backend: any known customer ID plus
+# this shared demo password signs in. Override with DEMO_LOGIN_PASSWORD if desired.
+DEMO_PASSWORD = os.getenv("DEMO_LOGIN_PASSWORD", "admin123")
 
 _graph = build_graph()
 
@@ -72,8 +80,42 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_customer, tab_supervisor, tab_admin = st.tabs(
-    [":material/chat: Customer Chat", ":material/verified_user: Supervisor HITL Queue", ":material/monitoring: Admin / Audit"]
+# ---------------------------------------------------------------------------
+# Login gate. Nothing below runs until a customer is signed in.
+# ---------------------------------------------------------------------------
+if "auth_user" not in st.session_state:
+    st.session_state.auth_user = None
+
+if st.session_state.auth_user is None:
+    _l, _mid, _r = st.columns([1, 1.4, 1])
+    with _mid:
+        st.markdown(
+            """
+            <div class="cx-login-head">
+              <span class="material-symbols-outlined">account_circle</span>
+              <h2>Welcome back</h2>
+              <p>Sign in to chat with Strativity support</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        with st.form("login_form"):
+            _uid = st.text_input("User ID", placeholder="e.g. cust-001")
+            _pwd = st.text_input("Password", type="password", placeholder="Enter your password")
+            _go = st.form_submit_button(":material/login: Sign in", width="stretch")
+        if _go:
+            _uid = _uid.strip().lower()
+            if _uid in DEMO_CUSTOMERS and hmac.compare_digest(_pwd, DEMO_PASSWORD):
+                st.session_state.auth_user = _uid
+                st.session_state.chat_history = []
+                st.rerun()
+            else:
+                st.error("Invalid user ID or password.")
+        st.caption("Demo accounts: " + ", ".join(DEMO_CUSTOMERS.keys()))
+    st.stop()
+
+tab_customer, tab_orders, tab_supervisor, tab_admin = st.tabs(
+    [":material/chat: Customer Chat", ":material/receipt_long: My Orders", ":material/verified_user: Supervisor HITL Queue", ":material/monitoring: Admin / Audit"]
 )
 
 # ---------------------------------------------------------------------------
@@ -81,17 +123,19 @@ tab_customer, tab_supervisor, tab_admin = st.tabs(
 # ---------------------------------------------------------------------------
 with tab_customer:
     st.subheader("Customer Chat")
-    st.caption(
-        "This is an internal demo view: in production, `current_user_id` comes from "
-        "a verified OIDC session (see app/guardrails/auth.py), never a dropdown. "
-        "The dropdown here only stands in for 'who is logged in' during a classroom demo."
-    )
-
-    selected_user_id = st.selectbox(
-        "Logged in as (OBO user_id):",
-        options=list(DEMO_CUSTOMERS.keys()),
-        format_func=lambda uid: f"{DEMO_CUSTOMERS[uid]} ({uid})",
-    )
+    selected_user_id = st.session_state.auth_user
+    _who, _out = st.columns([4, 1])
+    with _who:
+        st.markdown(
+            f'<span class="cx-user-badge"><span class="material-symbols-outlined">person</span>'
+            f'{html.escape(DEMO_CUSTOMERS[selected_user_id])} ({html.escape(selected_user_id)})</span>',
+            unsafe_allow_html=True,
+        )
+    with _out:
+        if st.button(":material/logout: Sign out", width="stretch"):
+            st.session_state.auth_user = None
+            st.session_state.chat_history = []
+            st.rerun()
 
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
@@ -173,6 +217,49 @@ with tab_customer:
         st.session_state.chat_history.append({"role": "assistant", "content": reply})
 
 # ---------------------------------------------------------------------------
+# My Orders (read-only, OBO-scoped through the L4 gate)
+# ---------------------------------------------------------------------------
+with tab_orders:
+    st.subheader("My Orders")
+    _uid = st.session_state.auth_user
+    _orders_trace = str(uuid.uuid4())
+    _orders = gated_tool_call(_orders_trace, _uid, _uid, list_orders_tool, user_id=_uid)
+    emit_audit_event(_orders_trace, _uid, "orders_listed", {"count": len(_orders)})
+
+    if not _orders:
+        st.info("You don't have any orders yet.")
+    else:
+        _o1, _o2 = st.columns(2)
+        _o1.metric("Total orders", len(_orders))
+        _o2.metric("Total spend", f"${sum(o['price'] for o in _orders):,.2f}")
+
+        _STATUS_CLASS = {"delivered": "ok", "shipped": "info", "delayed": "warn",
+                         "cancelled": "bad", "canceled": "bad"}
+        for _o in _orders:
+            _cls = _STATUS_CLASS.get(str(_o["status"]).lower(), "info")
+            with st.container(border=True):
+                _c1, _c2, _c3 = st.columns([4, 2, 1.4])
+                with _c1:
+                    st.markdown(
+                        f'<div class="cx-order-item">{html.escape(str(_o["item"]))}</div>'
+                        f'<div class="cx-order-meta">{html.escape(str(_o["order_id"]))} · '
+                        f'{html.escape(str(_o["sku"]))}</div>',
+                        unsafe_allow_html=True,
+                    )
+                with _c2:
+                    st.markdown(
+                        f'<div class="cx-order-meta">Ordered</div>'
+                        f'<div>{html.escape(str(_o["order_date"]))}</div>',
+                        unsafe_allow_html=True,
+                    )
+                with _c3:
+                    st.markdown(
+                        f'<span class="cx-badge cx-{_cls}">{html.escape(str(_o["status"]))}</span>'
+                        f'<div class="cx-order-price">${_o["price"]:,.2f}</div>',
+                        unsafe_allow_html=True,
+                    )
+
+# ---------------------------------------------------------------------------
 # Supervisor HITL queue
 # ---------------------------------------------------------------------------
 with tab_supervisor:
@@ -214,4 +301,4 @@ with tab_admin:
     if not events:
         st.caption("No audit events yet — send a chat message first.")
     else:
-        st.dataframe(events, use_container_width=True)
+        st.dataframe(events, width="stretch")

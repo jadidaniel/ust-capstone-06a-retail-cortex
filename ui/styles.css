@@ -322,3 +322,95 @@ h2, h3, [data-testid="stSubheader"] {
   letter-spacing: -.01em;
   color: var(--ink);
 }
+
+/* Login */
+.cx-login-head {
+  text-align: center;
+  margin: 1.5rem 0 .8rem;
+}
+
+.cx-login-head .material-symbols-outlined {
+  font-size: 3.2rem;
+  color: var(--brand);
+}
+
+.cx-login-head h2 {
+  margin: .2rem 0;
+  font-size: 1.4rem;
+}
+
+.cx-login-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+[data-testid="stForm"] {
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 1.4rem;
+  box-shadow: 0 12px 30px -16px rgba(79, 70, 229, .35);
+}
+
+.cx-user-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .4rem .8rem;
+  border-radius: 999px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #4338ca;
+  font-weight: 600;
+  font-size: .85rem;
+}
+
+.cx-user-badge .material-symbols-outlined {
+  font-size: 1.1rem;
+}
+
+/* Orders */
+.cx-order-item {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cx-order-meta {
+  font-size: .78rem;
+  color: var(--muted);
+}
+
+.cx-order-price {
+  font-weight: 700;
+  margin-top: .35rem;
+  color: var(--ink);
+}
+
+.cx-badge {
+  display: inline-block;
+  padding: .2rem .65rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.cx-ok {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.cx-info {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.cx-warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.cx-bad {
+  background: #fee2e2;
+  color: #b91c1c;
+}
