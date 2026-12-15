@@ -53,8 +53,27 @@ DEMO_CUSTOMERS = {
 
 _graph = build_graph()
 
+# ---------------------------------------------------------------------------
+# Presentation layer only (CSS + static header). No business logic lives here.
+# ---------------------------------------------------------------------------
+_CSS = "<style>" + open(os.path.join(os.path.dirname(__file__), "styles.css"), encoding="utf-8").read() + "</style>"
+st.markdown(_CSS, unsafe_allow_html=True)
+st.markdown(
+    """
+    <div class="cx-hero">
+      <div style="display:flex;gap:.9rem;align-items:center;">
+        <div class="cx-logo"><span class="material-symbols-outlined">shopping_bag</span></div>
+        <div><h1>Strativity CX Orchestrator</h1>
+        <p>AI-assisted order support · guardrailed · human-in-the-loop for high-value refunds</p></div>
+      </div>
+      <span class="cx-pill"><span class="cx-dot"></span><span class="material-symbols-outlined" style="font-size:1rem">lock</span>Secure session</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 tab_customer, tab_supervisor, tab_admin = st.tabs(
-    ["💬 Customer Chat", "🛂 Supervisor HITL Queue", "🛠️ Admin / Audit"]
+    [":material/chat: Customer Chat", ":material/verified_user: Supervisor HITL Queue", ":material/monitoring: Admin / Audit"]
 )
 
 # ---------------------------------------------------------------------------
@@ -77,14 +96,38 @@ with tab_customer:
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
 
+    _AVATARS = {"user": ":material/person:", "assistant": ":material/smart_toy:"}
+
+    if not st.session_state.chat_history:
+        st.markdown(
+            """
+            <div class="cx-empty">
+              <div class="big"><span class="material-symbols-outlined" style="font-size:2.6rem;color:#6366f1">waving_hand</span></div>
+              <h3>How can we help today?</h3>
+              <p>Ask about an order, start a return, or check stock. Try one of these:</p>
+              <span class="cx-chip"><span class="material-symbols-outlined">package_2</span>Where is my order?</span>
+              <span class="cx-chip"><span class="material-symbols-outlined">assignment_return</span>I'd like to return an item</span>
+              <span class="cx-chip"><span class="material-symbols-outlined">inventory_2</span>Is this item in stock?</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    def _role_marker(role):
+        # Invisible hook so CSS can align user bubbles right / assistant left.
+        st.markdown(f'<span class="{"cx-u" if role == "user" else "cx-a"}"></span>',
+                    unsafe_allow_html=True)
+
     for turn in st.session_state.chat_history:
-        with st.chat_message(turn["role"]):
+        with st.chat_message(turn["role"], avatar=_AVATARS.get(turn["role"])):
+            _role_marker(turn["role"])
             st.write(turn["content"])
 
     user_message = st.chat_input("Ask about an order, a return, or stock availability...")
 
     if user_message:
-        with st.chat_message("user"):
+        with st.chat_message("user", avatar=_AVATARS["user"]):
+            _role_marker("user")
             st.write(user_message)
         st.session_state.chat_history.append({"role": "user", "content": user_message})
 
@@ -124,7 +167,8 @@ with tab_customer:
                     "policy engine's own decision was."
                 )
 
-        with st.chat_message("assistant"):
+        with st.chat_message("assistant", avatar=_AVATARS["assistant"]):
+            _role_marker("assistant")
             st.write(reply)
         st.session_state.chat_history.append({"role": "assistant", "content": reply})
 
@@ -148,11 +192,11 @@ with tab_supervisor:
                         f"reason: {req['reason']}"
                     )
                 with col2:
-                    if st.button("✅ Approve", key=f"approve-{req['request_id']}"):
+                    if st.button(":material/check_circle: Approve", key=f"approve-{req['request_id']}"):
                         resolve_hitl(req["request_id"], approve=True, supervisor_id="sup-demo-01")
                         st.rerun()
                 with col3:
-                    if st.button("❌ Deny", key=f"deny-{req['request_id']}"):
+                    if st.button(":material/cancel: Deny", key=f"deny-{req['request_id']}"):
                         resolve_hitl(req["request_id"], approve=False, supervisor_id="sup-demo-01")
                         st.rerun()
 
@@ -161,8 +205,9 @@ with tab_supervisor:
 # ---------------------------------------------------------------------------
 with tab_admin:
     st.subheader("System Health & Audit Trail")
-    st.write(f"**LLM circuit breaker state:** `{breaker_state()}`")
-    st.write(f"**LLM_MODE:** `{os.getenv('LLM_MODE', 'mock')}`")
+    m1, m2 = st.columns(2)
+    m1.metric("LLM circuit breaker", str(breaker_state()))
+    m2.metric("LLM mode", os.getenv("LLM_MODE", "mock"))
 
     st.write("**Recent audit events (Control #24 — OTel/SIEM audit trail):**")
     events = read_recent_events(limit=30)
