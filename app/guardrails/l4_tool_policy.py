@@ -50,6 +50,30 @@ def gated_tool_call(trace_id: str, caller_user_id: str, target_user_id: str, fn:
 
 
 # ---------------------------------------------------------------------------
+# Excessive-agency guard — per-intent tool allowlist
+# ---------------------------------------------------------------------------
+
+class ToolNotAllowedError(Exception):
+    pass
+
+
+INTENT_TOOL_ALLOWLIST = {
+    "wismo": frozenset({"order_lookup_tool"}),
+    "inventory": frozenset({"order_lookup_tool", "inventory_substitute_tool"}),
+    "return": frozenset({"order_lookup_tool", "refund_tool"}),
+    "out_of_scope": frozenset(),
+}
+
+
+def assert_tool_allowed(trace_id: str, user_id: str, intent: str, tool_name: str) -> None:
+    """A WISMO question can never reach refund_tool, whatever the model/prompt says."""
+    if tool_name not in INTENT_TOOL_ALLOWLIST.get(intent, frozenset()):
+        emit_audit_event(trace_id, user_id, "tool_not_allowed_for_intent",
+                         {"intent": intent, "tool": tool_name})
+        raise ToolNotAllowedError(f"tool {tool_name!r} not allowed for intent {intent!r}")
+
+
+# ---------------------------------------------------------------------------
 # Control #15 — MCP Pinning & Description Scan
 # ---------------------------------------------------------------------------
 

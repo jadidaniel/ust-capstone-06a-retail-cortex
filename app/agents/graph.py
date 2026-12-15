@@ -24,7 +24,10 @@ from app.agents.intent_router import classify_intent, extract_order_id
 from app.agents.inventory_agent import resolve_inventory
 from app.agents.cx_resolution import draft_resolution
 from app.agents.tools import order_lookup_tool
-from app.guardrails.l4_tool_policy import enforce_obo, ConfusedDeputyError
+from app.guardrails.l4_tool_policy import (
+    enforce_obo, ConfusedDeputyError, assert_tool_allowed, ToolNotAllowedError,
+)
+from app.policy.refund_policy import AUTO_APPROVE_CAP_USD
 
 
 class OrchestratorState(TypedDict, total=False):
@@ -38,6 +41,7 @@ class OrchestratorState(TypedDict, total=False):
     requires_hitl: bool
     suspected_injection: bool
     references_unverifiable_discount: bool
+    allowed_amounts: list
 
 
 def _node_classify_intent(state: OrchestratorState) -> OrchestratorState:
@@ -58,8 +62,18 @@ def _node_lookup_order(state: OrchestratorState) -> OrchestratorState:
 
 
 def _node_resolve(state: OrchestratorState) -> OrchestratorState:
+    try:
+        return _resolve(state)
+    except ToolNotAllowedError:
+        return {**state, "response": "I'm not able to help with that request.", "requires_hitl": False}
+
+
+def _resolve(state: OrchestratorState) -> OrchestratorState:
     order = state.get("order", {})
     intent = state.get("intent", "out_of_scope")
+    tid, uid = state.get("trace_id", ""), state.get("user_id", "")
+    # Dollar figures the reply may legitimately contain; L6 blocks anything else.
+    state = {**state, "allowed_amounts": [order.get("price"), AUTO_APPROVE_CAP_USD]}
 
     if intent == "out_of_scope":
         return {**state, "response": (
@@ -80,6 +94,7 @@ def _node_resolve(state: OrchestratorState) -> OrchestratorState:
         )}
 
     if intent == "inventory":
+        assert_tool_allowed(tid, uid, intent, "inventory_substitute_tool")
         inv = resolve_inventory(order)
         if inv.get("substitution_needed") and inv.get("found_substitute"):
             msg = (
@@ -94,6 +109,7 @@ def _node_resolve(state: OrchestratorState) -> OrchestratorState:
         return {**state, "response": msg}
 
     if intent == "return":
+        assert_tool_allowed(tid, uid, intent, "refund_tool")
         result = draft_resolution(
             order=order,
             message=state["message"],
@@ -105,6 +121,7 @@ def _node_resolve(state: OrchestratorState) -> OrchestratorState:
             **state,
             "response": result["draft_message"],
             "requires_hitl": result["requires_hitl"],
+            "allowed_amounts": state["allowed_amounts"] + [result["decision"].get("approved_amount")],
         }
 
     return {**state, "response": "I'm not sure how to help with that yet."}

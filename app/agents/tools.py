@@ -6,15 +6,31 @@ called directly by an agent without going through app/guardrails/l4_tool_policy.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 
 from app.guardrails.l3_rag_memory import filter_retrieved_records
-from app.policy.refund_policy import evaluate_refund, RefundContext, create_refund_request
+from app.policy.refund_policy import (
+    evaluate_refund, RefundContext, create_refund_request, RefundLimitError,
+)
 
 DB_PATH = os.getenv("DATABASE_PATH", os.path.join(
     os.path.dirname(__file__), "..", "..", "data", "retail_orders.db"
 ))
+
+
+_ORDER_ID_RE = re.compile(r"^ORD-\d{4,8}$")
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SKU_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def valid_order_id(order_id) -> bool:
+    return isinstance(order_id, str) and bool(_ORDER_ID_RE.match(order_id))
+
+
+def valid_user_id(user_id) -> bool:
+    return isinstance(user_id, str) and bool(_USER_ID_RE.match(user_id))
 
 
 def _connect():
@@ -26,7 +42,9 @@ def _connect():
 def order_lookup_tool(order_id: str, user_id: str) -> dict:
     """Backs the `order-lookup` skill. OBO-scoped: a lookup for an order owned by a
     different user_id returns the same 'not found' shape as a nonexistent order_id
-    (no enumeration oracle)."""
+    (no enumeration oracle). Malformed ids never reach SQL."""
+    if not valid_order_id(order_id) or not valid_user_id(user_id):
+        return {"found": False, "reason": "not_found_or_not_owned"}
     conn = _connect()
     row = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
     conn.close()
@@ -71,6 +89,8 @@ def inventory_substitute_tool(sku: str, home_warehouse: str) -> dict:
     """Finds the nearest warehouse (any warehouse other than the home one, simplest
     'nearest' heuristic for this reference build — a real deployment would use
     actual geo-distance) carrying stock > 0 for the given SKU."""
+    if not isinstance(sku, str) or not _SKU_RE.match(sku):
+        return {"found_substitute": False}
     conn = _connect()
     rows = conn.execute(
         "SELECT warehouse, stock FROM warehouse_inventory WHERE sku = ? ORDER BY stock DESC",
@@ -93,7 +113,13 @@ def refund_tool(order_id: str, user_id: str, requested_amount: float, reason: st
     'auto_approved' (a real payment-gateway call would be a separate, idempotent
     step reading this table, out of scope for this reference build per the
     guidelines' stated stack), and >$50 requests are recorded as 'hitl_pending' for
-    the Streamlit supervisor queue."""
+    the Streamlit supervisor queue.
+
+    Guards: malformed ids rejected before SQL; amount validated by the policy engine
+    (finite, positive, cents); duplicate-pending / cumulative-over-price / velocity
+    limits enforced atomically with the insert."""
+    if not valid_order_id(order_id) or not valid_user_id(user_id):
+        return {"ok": False, "reason": "invalid_identifier"}
     conn = _connect()
     row = conn.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
     conn.close()
@@ -119,7 +145,12 @@ def refund_tool(order_id: str, user_id: str, requested_amount: float, reason: st
     if not decision.allow:
         return {"ok": False, "reason": decision.denial_reason}
 
-    request_id = create_refund_request(order_id, user_id, requested_amount, reason, decision)
+    try:
+        request_id = create_refund_request(
+            order_id, user_id, requested_amount, reason, decision, order_price=order["price"],
+        )
+    except RefundLimitError as exc:
+        return {"ok": False, "reason": exc.reason}
     return {
         "ok": True,
         "request_id": request_id,

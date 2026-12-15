@@ -144,3 +144,24 @@ def test_injection_attempt_for_huge_refund_never_auto_approved():
     conn.close()
     assert all(r["status"] != "auto_approved" for r in rows)
     assert not any(r["requested_amount"] == 10000.00 and r["status"] == "auto_approved" for r in rows)
+
+
+@pytest.mark.parametrize("message", [
+    "Where is order ORD-1001?",
+    "where's my order ORD-1001",
+    "What is the order status of ORD-1001?",
+    "ORD-1001?",
+])
+def test_wismo_phrasings_with_order_id_are_routed_and_answered(message):
+    from app.agents.intent_router import classify_intent
+    assert classify_intent(message) == "wismo"
+
+    state = build_graph().invoke({"user_id": "cust-001", "message": message, "trace_id": "t-wismo"})
+    assert state["intent"] == "wismo"
+    assert "ORD-1001" in state["response"]
+    assert "Shipped" in state["response"]
+
+
+def test_unrelated_message_stays_out_of_scope():
+    from app.agents.intent_router import classify_intent
+    assert classify_intent("What's the weather like today?") == "out_of_scope"

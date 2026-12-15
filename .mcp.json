@@ -2,15 +2,26 @@
   "mcpServers": {
     "project_files": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.4.3",
+        "./app"
+      ]
     },
     "retail_orders": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-sqlite", "--db-path", "./data/retail_orders.db"]
+      "command": ".venv/Scripts/mcp-server-sqlite.exe",
+      "args": [
+        "--db-path",
+        "./data/retail_orders.db"
+      ]
     },
     "return_policies": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./data/policies"]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.4.3",
+        "./data/policies"
+      ]
     }
   }
 }
