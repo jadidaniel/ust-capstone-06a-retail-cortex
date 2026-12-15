@@ -1,0 +1,333 @@
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=swap');
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined' !important;
+  font-weight: 500;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  vertical-align: middle;
+  font-feature-settings: 'liga';
+  -webkit-font-feature-settings: 'liga';
+}
+
+.stApp, .stApp *:not([data-testid="stIconMaterial"]):not([data-testid*="Icon"]):not([class*="material-symbols"]):not(.material-symbols-outlined):not(code):not(pre) {
+  font-family: 'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* Streamlit's built-in icons (alerts, buttons, expanders) are ligature fonts:
+   if the font is overridden the ligature name ("warning") renders as plain text. */
+.stApp [data-testid="stIconMaterial"],
+.stApp [data-testid*="Icon"] [data-testid="stIconMaterial"],
+.stApp [class*="material-symbols"],
+.stApp [data-testid="stAlert"] [data-testid="stIconMaterial"] {
+  font-family: 'Material Symbols Rounded', 'Material Symbols Outlined' !important;
+  font-feature-settings: 'liga';
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cx-chip .material-symbols-outlined {
+  font-size: 1rem;
+  margin-right: .25rem;
+  color: var(--primary);
+}
+
+.cx-logo .material-symbols-outlined {
+  font-size: 1.7rem;
+}
+
+/* ===== Material Design (MUI default palette) ===== */
+:root {
+  --primary: #1976d2;
+  --primary-dark: #1565c0;
+  --primary-light: #e3f2fd;
+  --success: #2e7d32;
+  --success-dark: #1b5e20;
+  --error: #d32f2f;
+  --error-dark: #c62828;
+  --warning: #ed6c02;
+  --info: #0288d1;
+  --ink: rgba(0, 0, 0, .87);
+  --muted: rgba(0, 0, 0, .6);
+  --line: rgba(0, 0, 0, .12);
+  --card: #ffffff;
+  --bg: #f5f5f5;
+  /* MUI elevation shadows */
+  --e1: 0 2px 1px -1px rgba(0,0,0,.2), 0 1px 1px 0 rgba(0,0,0,.14), 0 1px 3px 0 rgba(0,0,0,.12);
+  --e2: 0 3px 1px -2px rgba(0,0,0,.2), 0 2px 2px 0 rgba(0,0,0,.14), 0 1px 5px 0 rgba(0,0,0,.12);
+  --e4: 0 2px 4px -1px rgba(0,0,0,.2), 0 4px 5px 0 rgba(0,0,0,.14), 0 1px 10px 0 rgba(0,0,0,.12);
+  --e8: 0 5px 5px -3px rgba(0,0,0,.2), 0 8px 10px 1px rgba(0,0,0,.14), 0 3px 14px 2px rgba(0,0,0,.12);
+}
+
+.stApp { background: var(--bg); color: var(--ink); }
+header[data-testid="stHeader"] { background: transparent; }
+
+.block-container {
+  max-width: 1200px;
+  padding-top: 1.2rem;
+  padding-bottom: 7rem !important;
+}
+
+/* App bar */
+.cx-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1rem;
+  padding: .9rem 1.25rem;
+  border-radius: 4px;
+  color: #fff;
+  margin-bottom: 1rem;
+  background: var(--primary);
+  box-shadow: var(--e4);
+}
+.cx-hero h1 { margin: 0; font-size: 1.25rem; font-weight: 500; letter-spacing: .0075em; color: #fff; }
+.cx-hero p { margin: .1rem 0 0; font-size: .8rem; opacity: .85; color: #fff; }
+.cx-logo {
+  width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  background: rgba(255, 255, 255, .2);
+}
+.cx-pill {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .25rem .75rem; border-radius: 16px;
+  background: rgba(255, 255, 255, .18);
+  font-size: .8125rem; font-weight: 500; color: #fff;
+}
+.cx-dot { width: 8px; height: 8px; border-radius: 50%; background: #66bb6a; animation: cxpulse 2s infinite; }
+@keyframes cxpulse {
+  0% { box-shadow: 0 0 0 0 rgba(102, 187, 106, .7); }
+  70% { box-shadow: 0 0 0 8px rgba(102, 187, 106, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(102, 187, 106, 0); }
+}
+
+/* Tabs (MUI Tabs: underline indicator, horizontally scrollable) */
+.stTabs [data-baseweb="tab-list"] {
+  gap: 0;
+  background: var(--card);
+  padding: 0 .5rem;
+  border-radius: 4px 4px 0 0;
+  box-shadow: var(--e1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.stTabs [data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
+.stTabs [data-baseweb="tab"] {
+  height: 48px;
+  padding: 0 1.25rem;
+  min-width: 90px;
+  border-radius: 0;
+  font-weight: 500;
+  font-size: .875rem;
+  letter-spacing: .02857em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.stTabs [data-baseweb="tab"]:hover { background: rgba(25, 118, 210, .06); color: var(--primary); }
+.stTabs [aria-selected="true"] { color: var(--primary) !important; background: transparent; }
+.stTabs [data-baseweb="tab-highlight"] { background: var(--primary); height: 2px; display: block; }
+.stTabs [data-baseweb="tab-border"] { display: none; }
+.stTabs [data-baseweb="tab-panel"] { padding: 1.25rem .25rem 0; }
+
+/* Chat */
+[data-testid="stChatMessage"] {
+  border-radius: 4px 16px 16px 16px;
+  padding: .75rem 1rem;
+  margin-bottom: .75rem;
+  border: 0;
+  background: var(--card);
+  box-shadow: var(--e1);
+  width: fit-content;
+  max-width: 78%;
+  animation: cxin .25s ease-out;
+}
+[data-testid="stChatMessage"]:has(.cx-u) {
+  flex-direction: row-reverse;
+  margin-left: auto;
+  text-align: right;
+  background: var(--primary-light);
+  border-radius: 16px 4px 16px 16px;
+}
+[data-testid="stChatMessage"]:has(.cx-a) { margin-right: auto; }
+.cx-u, .cx-a { display: none; }
+@keyframes cxin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+[data-testid="stChatInput"] {
+  position: fixed !important;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1160px, 94vw) !important;
+  z-index: 999;
+  background: var(--card);
+  border-radius: 28px;
+  border: 1px solid var(--line);
+  box-shadow: var(--e8);
+}
+[data-testid="stChatInput"]:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(25, 118, 210, .3), var(--e8); }
+
+/* Empty state */
+.cx-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  border-radius: 4px;
+  background: var(--card);
+  box-shadow: var(--e1);
+  margin: .6rem 0 1rem;
+}
+.cx-empty h3 { margin: .3rem 0 .2rem; color: var(--ink); font-size: 1.25rem; font-weight: 500; }
+.cx-empty p { color: var(--muted); margin: 0 0 .9rem; font-size: .9rem; }
+.cx-chip {
+  display: inline-flex; align-items: center;
+  margin: .25rem; padding: 0 .75rem; height: 32px;
+  border-radius: 16px; font-size: .8125rem;
+  background: rgba(0, 0, 0, .08); color: var(--ink);
+}
+.cx-chip .material-symbols-outlined { color: var(--muted); }
+
+/* Controls */
+.stSelectbox [data-baseweb="select"] > div,
+.stMultiSelect [data-baseweb="select"] > div,
+.stTextInput input { border-radius: 4px; }
+
+.stButton > button, [data-testid="stFormSubmitButton"] > button {
+  border-radius: 4px;
+  font-weight: 500;
+  letter-spacing: .02857em;
+  min-height: 36px;
+  border: 1px solid rgba(25, 118, 210, .5);
+  background: transparent;
+  color: var(--primary);
+  box-shadow: none;
+  transition: background .25s, box-shadow .25s;
+}
+.stButton > button:hover, [data-testid="stFormSubmitButton"] > button:hover {
+  background: rgba(25, 118, 210, .08);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+/* Primary = MUI "contained" */
+.stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] > button {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  box-shadow: var(--e2);
+}
+.stButton > button[kind="primary"]:hover, [data-testid="stFormSubmitButton"] > button:hover {
+  background: var(--primary-dark);
+  color: #fff;
+  box-shadow: var(--e4);
+}
+
+/* Supervisor actions: Approve = green (success), Deny = red (error) */
+[class*="st-key-approve-"] button,
+[class*="st-key-approve-"] button[kind] {
+  background: var(--success) !important;
+  border-color: var(--success) !important;
+  color: #fff !important;
+  box-shadow: var(--e2);
+}
+[class*="st-key-approve-"] button:hover { background: var(--success-dark) !important; box-shadow: var(--e4); }
+[class*="st-key-deny-"] button,
+[class*="st-key-deny-"] button[kind] {
+  background: var(--error) !important;
+  border-color: var(--error) !important;
+  color: #fff !important;
+  box-shadow: var(--e2);
+}
+[class*="st-key-deny-"] button:hover { background: var(--error-dark) !important; box-shadow: var(--e4); }
+[class*="st-key-approve-"] button *, [class*="st-key-deny-"] button * { color: #fff !important; }
+
+/* Cards (MUI Paper) */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  border-radius: 4px;
+  background: var(--card);
+  border: 0;
+  box-shadow: var(--e1);
+}
+[data-testid="stMetric"] {
+  background: var(--card);
+  border-radius: 4px;
+  padding: 1rem 1.25rem;
+  box-shadow: var(--e1);
+  border-left: 4px solid var(--primary);
+}
+[data-testid="stMetricLabel"] { color: var(--muted); }
+[data-testid="stMetricValue"] { font-weight: 500; }
+[data-testid="stAlert"] { border-radius: 4px; }
+[data-testid="stDataFrame"] { border-radius: 4px; box-shadow: var(--e1); overflow: hidden; }
+
+h1, h2, h3, [data-testid="stSubheader"] { letter-spacing: .0075em; color: var(--ink); font-weight: 500; }
+
+/* Login */
+.cx-login-head { text-align: center; margin: 1.5rem 0 .8rem; }
+.cx-login-head .material-symbols-outlined { font-size: 3.5rem; color: var(--primary); }
+.cx-login-head h2 { margin: .2rem 0; font-size: 1.5rem; }
+.cx-login-head p { margin: 0; color: var(--muted); font-size: .9rem; }
+[data-testid="stForm"] {
+  border-radius: 4px;
+  border: 0;
+  background: var(--card);
+  padding: 1.5rem;
+  box-shadow: var(--e8);
+}
+
+.cx-user-badge {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: 0 .75rem; height: 32px; border-radius: 16px;
+  background: var(--primary-light); color: var(--primary-dark);
+  font-weight: 500; font-size: .8125rem;
+}
+.cx-user-badge .material-symbols-outlined { font-size: 1.1rem; }
+
+/* Orders */
+.cx-order-item { font-weight: 500; color: var(--ink); }
+.cx-order-meta { font-size: .78rem; color: var(--muted); }
+.cx-order-price { font-weight: 500; margin-top: .35rem; color: var(--ink); }
+.cx-badge { display: inline-block; padding: 0 .65rem; line-height: 24px; border-radius: 12px; font-size: .75rem; font-weight: 500; }
+.cx-ok { background: #e8f5e9; color: var(--success); }
+.cx-info { background: #e3f2fd; color: var(--primary-dark); }
+.cx-warn { background: #fff3e0; color: #e65100; }
+.cx-bad { background: #ffebee; color: var(--error-dark); }
+
+/* Supervisor request list: row on tablet/desktop, card on phones */
+.cx-req-id { font-weight: 500; word-break: break-all; }
+.cx-req-amt { font-weight: 500; color: var(--warning); background: #fff3e0; padding: 0 .6rem; line-height: 24px; border-radius: 12px; display: inline-block; }
+.cx-lbl { display: none; font-size: .75rem; color: var(--muted); margin-bottom: .1rem; }
+[class*="st-key-hitl-actions-"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; gap: .5rem; }
+[class*="st-key-hitl-actions-"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { min-width: 0 !important; }
+.st-key-hitl-head { padding: 0 1rem; }
+
+/* ===== Responsive ===== */
+@media (max-width: 900px) {
+  .block-container { padding-left: 1rem; padding-right: 1rem; }
+  [data-testid="stChatMessage"] { max-width: 90%; }
+}
+@media (max-width: 640px) {
+  .block-container { padding: .75rem .6rem 7rem !important; }
+  .cx-hero { padding: .75rem 1rem; }
+  .cx-hero h1 { font-size: 1.05rem; }
+  .cx-hero p { display: none; }
+  .cx-pill { display: none; }
+  .stTabs [data-baseweb="tab"] { padding: 0 .9rem; min-width: 72px; }
+  .stTabs [data-baseweb="tab-panel"] { padding: 1rem 0 0; }
+  [data-testid="stChatMessage"] { max-width: 96%; padding: .6rem .75rem; }
+  [data-testid="stChatInput"] { width: 96vw !important; bottom: .5rem; }
+  [data-testid="stForm"] { padding: 1rem; }
+  [data-testid="stMetric"] { padding: .75rem 1rem; }
+  /* Stack columns and give buttons a comfortable touch target */
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: .5rem; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { min-width: 100% !important; flex: 1 1 100% !important; }
+  .st-key-hitl-head { display: none; }
+  .cx-lbl { display: block; }
+  [class*="st-key-hitl-actions-"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0 !important; }
+  .stButton > button, [data-testid="stFormSubmitButton"] > button { min-height: 44px; width: 100%; }
+}

@@ -15,6 +15,9 @@ source of truth those modules implement; if the two ever disagree, the code's te
 2. **On-Behalf-Of (OBO) scoping:** Every order/inventory lookup must pass the
    authenticated `current_user_id`. A user may ONLY view orders where
    `order.user_id == current_user_id`. Never add an "admin override" code path.
+   **Sole documented exception:** `app/admin/customer_view.py` — a read-only, admin-role-only,
+   audit-logged overview for the Admin "Customers" tab. It selects no PII (no emails), is
+   not an agent tool, and must never be imported by `app/agents/` or exposed to customers.
 3. **No real secrets or production credentials in this repo.** `.env` is gitignored;
    only `.env.example` with placeholder values is committed.
 4. **No real PII.** All data in `data/` is synthetic. Any PII-shaped data the agent

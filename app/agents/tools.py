@@ -71,6 +71,20 @@ def order_lookup_tool(order_id: str, user_id: str) -> dict:
     }
 
 
+def list_orders_tool(user_id: str) -> list:
+    """Lists the authenticated customer's own orders (newest first). OBO-scoped twice:
+    the SQL filters on user_id, and the rows are re-checked by filter_retrieved_records.
+    customer_email is deliberately NOT selected (data minimisation / PII rule)."""
+    conn = _connect()
+    rows = conn.execute(
+        "SELECT order_id, user_id, item, sku, status, warehouse, order_date, price "
+        "FROM orders WHERE user_id = ? ORDER BY order_date DESC, order_id DESC",
+        (user_id,),
+    ).fetchall()
+    conn.close()
+    return filter_retrieved_records([dict(r) for r in rows], user_id=user_id)
+
+
 def inventory_substitute_tool(sku: str, home_warehouse: str) -> dict:
     """Finds the nearest warehouse (any warehouse other than the home one, simplest
     'nearest' heuristic for this reference build — a real deployment would use

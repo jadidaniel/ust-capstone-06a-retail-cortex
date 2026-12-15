@@ -605,10 +605,12 @@ def test_benign_multi_turn_conversation_not_escalated():
 # 8. Streamlit supervisor gate, hooks, static config
 # =============================================================================
 
-def _app_test():
+def _app_test(user="supervisor"):
     pytest.importorskip("streamlit.testing.v1")
     from streamlit.testing.v1 import AppTest
-    return AppTest.from_file(os.path.join(ROOT, "ui", "streamlit_app.py"), default_timeout=60)
+    at = AppTest.from_file(os.path.join(ROOT, "ui", "streamlit_app.py"), default_timeout=60)
+    at.session_state["auth_user"] = user   # the app gates everything behind the demo login
+    return at
 
 
 def test_supervisor_gate_fails_closed_in_prod_without_passcode(monkeypatch):
