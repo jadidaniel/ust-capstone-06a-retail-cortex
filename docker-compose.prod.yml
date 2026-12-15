@@ -2,8 +2,6 @@
 # Production Server Deployment Procedure": Docker Compose + Nginx + Ollama fallback
 # + health gate. Non-root containers, no published ports except through Nginx,
 # egress limited to what app/guardrails/l5_sandbox.py's EGRESS_ALLOWLIST permits.
-version: "3.9"
-
 services:
   api:
     build:
@@ -13,6 +11,10 @@ services:
     restart: unless-stopped
     expose:
       - "8000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [edge, backend]
     read_only: true
     tmpfs:
       - /tmp
@@ -34,6 +36,19 @@ services:
     restart: unless-stopped
     expose:
       - "8501"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [edge, backend]
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     volumes:
       - app_data:/srv/app/data
       - app_logs:/srv/app/logs
@@ -46,6 +61,12 @@ services:
     restart: unless-stopped
     expose:
       - "11434"
+    networks: [backend]          # internal network: Ollama has no route to the internet
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
     volumes:
       - ollama_data:/root/.ollama
 
@@ -56,6 +77,7 @@ services:
       - ./ops/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
     expose:
       - "4317"
+    networks: [backend]
 
   nginx:
     image: nginx:stable-alpine
@@ -63,13 +85,20 @@ services:
     ports:
       - "443:443"
       - "80:80"
+    networks: [edge]
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro   # fullchain.pem + privkey.pem (never committed)
     depends_on:
       api:
         condition: service_healthy
       ui:
         condition: service_started
+
+networks:
+  edge: {}                 # nginx <-> api/ui; api/ui can reach the LLM proxy via host routing
+  backend:
+    internal: true         # no internet egress: ollama + otel-collector live only here
 
 volumes:
   app_data:

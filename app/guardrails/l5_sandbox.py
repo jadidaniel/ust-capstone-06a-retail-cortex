@@ -36,6 +36,7 @@ _BASE_EGRESS_ALLOWLIST = {
     "localhost",       # local Ollama daemon
     "127.0.0.1",
     "otel-collector",  # docker-compose service name, prod
+    "ollama",          # docker-compose service name, prod (local fallback LLM)
 }
 
 

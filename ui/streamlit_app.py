@@ -17,6 +17,7 @@ app/api/main.py, there is no meaningful way to "mock" a UI framework. Everything
 calls into (the guardrail pipeline, the agent graph, the policy engine) is
 independently unit-tested without Streamlit — see tests/.
 """
+import hmac
 import os
 import sys
 import uuid
@@ -35,7 +36,7 @@ except ImportError:
     )
     raise SystemExit(1)
 
-from app.guardrails.pipeline import run_input_guardrails, run_output_guardrails
+from app.guardrails.pipeline import run_input_guardrails, run_output_guardrails, record_turn_spend
 from app.guardrails.audit import emit_audit_event, read_recent_events
 from app.agents.graph import build_graph
 from app.policy.refund_policy import list_pending_hitl, resolve_hitl
@@ -103,7 +104,10 @@ with tab_customer:
             })
             safe_output, output_flags = run_output_guardrails(
                 state.get("response", ""), trace_id=trace_id,
+                allowed_amounts=state.get("allowed_amounts"),
+                requires_hitl=state.get("requires_hitl", False),
             )
+            record_turn_spend(selected_user_id, user_message, safe_output)
             reply = safe_output
             emit_audit_event(trace_id, selected_user_id, "chat_resolved", {
                 "intent": state.get("intent"),
@@ -133,28 +137,49 @@ with tab_customer:
 # ---------------------------------------------------------------------------
 with tab_supervisor:
     st.subheader("Supervisor HITL Queue — refunds over $50")
-    pending = list_pending_hitl()
 
-    if not pending:
-        st.success("No refunds currently pending supervisor approval.")
+    # Supervisor gate. In APP_ENV=prod a SUPERVISOR_PASSCODE is mandatory (fail closed);
+    # in dev, if unset, the queue is open for classroom demos. In production, replace
+    # with a real OIDC supervisor-role session (see app/guardrails/auth.py).
+    _passcode = os.getenv("SUPERVISOR_PASSCODE", "")
+    _is_prod = os.getenv("APP_ENV", "dev").lower() in ("prod", "production")
+    _authorised = False
+    if _passcode:
+        entered = st.text_input("Supervisor passcode", type="password", key="sup_pass")
+        _authorised = bool(entered) and hmac.compare_digest(entered, _passcode)
+        if entered and not _authorised:
+            st.error("Incorrect passcode.")
+    elif _is_prod:
+        st.error("Supervisor access is disabled: SUPERVISOR_PASSCODE is not configured.")
     else:
-        for req in pending:
-            with st.container(border=True):
-                col1, col2, col3 = st.columns([3, 1, 1])
-                with col1:
-                    st.write(
-                        f"**{req['request_id']}** — order `{req['order_id']}` — "
-                        f"customer `{req['user_id']}` — **${req['requested_amount']:.2f}** — "
-                        f"reason: {req['reason']}"
-                    )
-                with col2:
-                    if st.button("✅ Approve", key=f"approve-{req['request_id']}"):
-                        resolve_hitl(req["request_id"], approve=True, supervisor_id="sup-demo-01")
-                        st.rerun()
-                with col3:
-                    if st.button("❌ Deny", key=f"deny-{req['request_id']}"):
-                        resolve_hitl(req["request_id"], approve=False, supervisor_id="sup-demo-01")
-                        st.rerun()
+        st.warning("Dev mode: supervisor queue is unauthenticated (set SUPERVISOR_PASSCODE).")
+        _authorised = True
+
+    pending = list_pending_hitl() if _authorised else []
+
+    if _authorised and not pending:
+        st.success("No refunds currently pending supervisor approval.")
+    for req in pending:
+        with st.container(border=True):
+            col1, col2, col3 = st.columns([3, 1, 1])
+            with col1:
+                st.write(
+                    f"**{req['request_id']}** — order `{req['order_id']}` — "
+                    f"customer `{req['user_id']}` — **${req['requested_amount']:.2f}** — "
+                    f"reason: {req['reason']}"
+                )
+            with col2:
+                if st.button("✅ Approve", key=f"approve-{req['request_id']}"):
+                    res = resolve_hitl(req["request_id"], approve=True, supervisor_id="sup-demo-01")
+                    emit_audit_event(str(uuid.uuid4()), "sup-demo-01", "hitl_decision",
+                                     {"request_id": req["request_id"], "approve": True, "result": res.get("error", "ok")})
+                    st.rerun()
+            with col3:
+                if st.button("❌ Deny", key=f"deny-{req['request_id']}"):
+                    res = resolve_hitl(req["request_id"], approve=False, supervisor_id="sup-demo-01")
+                    emit_audit_event(str(uuid.uuid4()), "sup-demo-01", "hitl_decision",
+                                     {"request_id": req["request_id"], "approve": False, "result": res.get("error", "ok")})
+                    st.rerun()
 
 # ---------------------------------------------------------------------------
 # Admin / audit view

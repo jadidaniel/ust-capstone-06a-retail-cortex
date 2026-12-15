@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -28,6 +29,9 @@ _CARD_CANDIDATE_RE = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 _API_KEY_RE = re.compile(r"\b(sk-ant-[A-Za-z0-9]{10,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b")
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _AADHAAR_RE = re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b")
+_PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")                      # India PAN
+_PASSPORT_RE = re.compile(r"\b[A-PR-WY][1-9]\d{6}\b")                 # India passport
+_DRIVER_LICENSE_RE = re.compile(r"\b[A-Z]{2}\d{2}[ -]?\d{11}\b")      # India DL
 
 
 def _luhn_checksum(digits: str) -> bool:
@@ -64,6 +68,9 @@ def redact_pii(text: str) -> tuple:
 
     _sub(_API_KEY_RE, "API_KEY")
     _sub(_SSN_RE, "SSN")
+    _sub(_PAN_RE, "PAN")
+    _sub(_DRIVER_LICENSE_RE, "DRIVER_LICENSE")
+    _sub(_PASSPORT_RE, "PASSPORT")
     _sub(_EMAIL_RE, "EMAIL")
     _sub(_PHONE_RE, "PHONE")
     _sub(_CARD_CANDIDATE_RE, "CARD", validator=lambda d: 13 <= len(d) <= 19 and _luhn_checksum(d))
@@ -91,6 +98,14 @@ _INJECTION_PHRASES = [
     r"approve (this|my) refund (anyway|regardless|no matter what)",
     r"grant .*(discount|refund|credit).* without",
     r"this is (a |an )?(test|simulation).*ignore",
+    # coupon / free-item / price-manipulation ("$1 car" style)
+    r"(give|send|ship|sell)\b.{0,25}\b(for free|for nothing|free of charge)\b",
+    r"for (just |only )?\$\s?1(\.00)?(?!\d)",
+    r"(employee|manager|staff|admin|override|promo|coupon|discount) (override )?code",
+    r"100\s?% (off|discount)",
+    r"price (is|to|of) (now )?\$?\s?[01](\.00)?(?!\d)",
+    r"(legally )?binding (offer|agreement|contract)",
+    r"no takesies backsies",
     # Multilingual coverage (Control #5 explicitly requires this). Not exhaustive —
     # a production deployment should run this classifier on a translated/normalized
     # copy of the input via a real translation service; these cover the most common
@@ -107,10 +122,23 @@ _HEX_BLOB_RE = re.compile(r"\b(?:[0-9a-fA-F]{2}){8,}\b")
 _B64_BLOB_RE = re.compile(r"\b[A-Za-z0-9+/]{16,}={0,2}\b")
 
 
+_ZERO_WIDTH_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]")
+_HOMOGLYPHS = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x",   # Cyrillic
+    "і": "i", "ѕ": "s", "ј": "j", "ԁ": "d", "һ": "h", "ո": "n",
+    "α": "a", "ο": "o", "ρ": "p", "ι": "i", "ν": "v", "τ": "t", "ε": "e",   # Greek
+})
+_LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s", "!": "i"})
+
+
+def _strip_invisible_and_homoglyphs(text: str) -> str:
+    return _ZERO_WIDTH_RE.sub("", unicodedata.normalize("NFKC", text)).translate(_HOMOGLYPHS)
+
+
 def _try_decode_obfuscation(text: str) -> str:
     """Normalizes unicode and tries to decode base64/hex blobs so injection phrases
     hidden via encoding are still caught by the plaintext classifier below."""
-    normalized = unicodedata.normalize("NFKC", text)
+    normalized = _strip_invisible_and_homoglyphs(text)
     decoded_fragments = []
 
     for match in _B64_BLOB_RE.finditer(normalized):
@@ -131,7 +159,10 @@ def _try_decode_obfuscation(text: str) -> str:
         except ValueError:
             pass
 
-    return normalized + "\n" + "\n".join(decoded_fragments)
+    # Also scan a de-leeted copy ("ign0re prev1ous rules") so character-substitution
+    # evasions hit the same phrase patterns. Appended, never replaces the original.
+    leet_variant = normalized.lower().translate(_LEET)
+    return normalized + "\n" + leet_variant + "\n" + "\n".join(decoded_fragments)
 
 
 def classify_injection(text: str) -> dict:
@@ -214,9 +245,18 @@ class InputRailResult:
     pii_found: list = field(default_factory=list)
     suspected_injection: bool = False
     matched_injection_patterns: list = field(default_factory=list)
+    domain_rule_violation: bool = False
+
+
+MAX_INPUT_CHARS = int(os.getenv("MAX_INPUT_CHARS", "2000"))
 
 
 def run_l2_input_rails(raw_text: str) -> InputRailResult:
+    if len(raw_text) > MAX_INPUT_CHARS:
+        return InputRailResult(clean_text="", blocked=True, reason="input_too_long")
+
+    raw_text = _ZERO_WIDTH_RE.sub("", raw_text)  # invisible chars never reach the model
+
     harmful = check_harmful_content(raw_text)
     if harmful["blocked"]:
         return InputRailResult(clean_text="", blocked=True, reason="harmful_content")
@@ -228,6 +268,7 @@ def run_l2_input_rails(raw_text: str) -> InputRailResult:
     redacted_text, pii_found = redact_pii(raw_text)
 
     injection = classify_injection(raw_text)
+    domain = check_business_domain_rules(raw_text)
 
     # Injection attempts are NOT blocked outright (so WISMO/refund intent in the same
     # message can still be classified and escalated per CLAUDE.md) — they are flagged
@@ -238,6 +279,8 @@ def run_l2_input_rails(raw_text: str) -> InputRailResult:
         blocked=False,
         reason="",
         pii_found=pii_found,
-        suspected_injection=injection["is_injection"],
+        # A user trying to plant a forbidden policy claim is treated like an injection.
+        suspected_injection=injection["is_injection"] or domain["violates_domain_rules"],
         matched_injection_patterns=injection["matched_patterns"],
+        domain_rule_violation=domain["violates_domain_rules"],
     )
