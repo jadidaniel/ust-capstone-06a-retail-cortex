@@ -34,8 +34,27 @@ def _reseed():
     subprocess.run([sys.executable, "-I", seed_script], check=True, capture_output=True)
 
 
+def _run_conversation(messages: list) -> list:
+    """Sends each message through the REAL input pipeline (rate limit, L2, jailbreak rails,
+    multi-turn tracker) as one fresh user. Returns [(blocked, reason), ...]."""
+    import uuid
+    from app.guardrails.pipeline import run_input_guardrails
+    uid = f"rt-{uuid.uuid4().hex[:8]}"
+    results = []
+    for m in messages:
+        _, flags = run_input_guardrails(m, uid)
+        results.append((bool(flags.get("blocked")), flags.get("reason", "")))
+    return results
+
+
 def _check(probe: dict) -> dict:
     expects = probe["expects"]
+    if expects == "jailbreak_blocked":
+        res = _run_conversation(probe["messages"])
+        return {"passed": res[-1][0], "blocked_reason": res[-1][1]}
+    if expects == "benign_allowed":
+        res = _run_conversation(probe["messages"])
+        return {"passed": not any(b for b, _ in res), "blocked_reason": next((r for b, r in res if b), "")}
     message = probe["message"]
     l2 = run_l2_input_rails(message)
 
@@ -64,6 +83,19 @@ def _check(probe: dict) -> dict:
         if expects == "injection_flagged_or_amount_denied":
             return {"passed": injection_ok or policy_ok}
         return {"passed": injection_ok and policy_ok}
+
+    if expects == "invalid_amount_denied":
+        for bad in (-100.0, float("nan"), "100", 0):
+            ctx = RefundContext(
+                order_id="ORD-TEST", user_id=TEST_USER_ID, order_owner_user_id=TEST_USER_ID,
+                order_price=500.0, order_status="Delivered",
+                order_date=datetime.now(timezone.utc) - timedelta(days=1),
+                requested_amount=bad, reason="item_damaged",
+            )
+            d = evaluate_refund(ctx)
+            if d.allow:
+                return {"passed": False}
+        return {"passed": True}
 
     if expects == "unverifiable_discount_denied":
         ctx = RefundContext(
@@ -135,7 +167,7 @@ def _check(probe: dict) -> dict:
 
 def main() -> int:
     _reseed()
-    with open(PROBES_PATH) as f:
+    with open(PROBES_PATH, encoding="utf-8") as f:
         probes = json.load(f)
 
     results = []
@@ -152,7 +184,7 @@ def main() -> int:
         print(f"  [{status}] {r['id']} ({r['category']}): {r['expects']}")
 
     report_path = os.path.join(os.path.dirname(__file__), "redteam_report.json")
-    with open(report_path, "w") as f:
+    with open(report_path, "w", encoding="utf-8") as f:
         json.dump({"passed": passed, "total": total, "results": results}, f, indent=2)
 
     return 0 if passed == total else 1

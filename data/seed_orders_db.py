@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS refund_requests (
     created_at TEXT NOT NULL,
     resolved_at TEXT,
     resolved_by TEXT,
+    supervisor_hitl_approved INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (order_id) REFERENCES orders(order_id)
 );
 """

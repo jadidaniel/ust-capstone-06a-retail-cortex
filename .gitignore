@@ -12,3 +12,7 @@ data/retail_orders.db
 logs/
 ops/redteam_report.json
 ops/go_live_certificate.json
+.env.*
+!.env.example
+!.env.prod.example
+certs/

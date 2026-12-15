@@ -1,0 +1,29 @@
+name: guardrail-gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    env:
+      LLM_MODE: mock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Seed synthetic DB
+        run: python data/seed_orders_db.py
+      - name: Secret scan (tracked files)
+        run: |
+          if git grep -nIE 'sk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}' -- . ':!tests'; then
+            echo "Possible secret committed"; exit 1; fi
+      - name: Unit tests (24 controls + policy + agents)
+        run: pytest tests/ --ignore=tests/test_eval_gate.py -q
+      - name: Red-team + go-live gate (must print APPROVE_DEPLOY)
+        run: python ops/ci_gate.py

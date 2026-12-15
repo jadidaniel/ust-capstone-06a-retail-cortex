@@ -5,7 +5,6 @@ to find alternative SKUs/warehouses when an item is out of stock").
 """
 from __future__ import annotations
 
-from app.llm_router import call_llm
 from app.agents.tools import inventory_substitute_tool
 
 
@@ -18,13 +17,6 @@ def resolve_inventory(order: dict) -> dict:
 
     substitute = inventory_substitute_tool(
         sku=order.get("sku", ""), home_warehouse=order.get("warehouse", "")
-    )
-
-    call_llm(
-        system_prompt="You are InventoryAgent. Summarize the substitute warehouse "
-                       "option for the customer in one sentence.",
-        user_prompt=f"Order {order.get('order_id')} is out of stock at "
-                     f"{order.get('warehouse')}. Substitute info: {substitute}",
     )
 
     return {"substitution_needed": True, **substitute}

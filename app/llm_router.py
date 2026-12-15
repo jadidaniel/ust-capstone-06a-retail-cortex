@@ -19,6 +19,7 @@ identically in both modes, so its behavior is unit-testable without live credent
 from __future__ import annotations
 
 import os
+import threading
 import time
 import json
 import logging
@@ -76,6 +77,8 @@ class CircuitBreaker:
     _state: str = field(default="CLOSED", init=False)
     _failure_count: int = field(default=0, init=False)
     _opened_at: Optional[float] = field(default=None, init=False)
+    _trial_in_flight: bool = field(default=False, init=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     @property
     def state(self) -> str:
@@ -85,18 +88,36 @@ class CircuitBreaker:
         return self._state
 
     def record_success(self) -> None:
-        self._failure_count = 0
-        self._state = "CLOSED"
-        self._opened_at = None
+        with self._lock:
+            self._failure_count = 0
+            self._state = "CLOSED"
+            self._opened_at = None
+            self._trial_in_flight = False
 
     def record_failure(self) -> None:
-        self._failure_count += 1
-        if self._failure_count >= self.failure_threshold:
-            self._state = "OPEN"
-            self._opened_at = time.monotonic()
+        with self._lock:
+            self._failure_count += 1
+            self._trial_in_flight = False
+            if self._failure_count >= self.failure_threshold:
+                self._state = "OPEN"
+                self._opened_at = time.monotonic()
+
+    def release_trial(self) -> None:
+        """Free the half-open trial slot without counting a failure."""
+        with self._lock:
+            self._trial_in_flight = False
 
     def allow_primary_call(self) -> bool:
-        return self.state in ("CLOSED", "HALF_OPEN")
+        """CLOSED: always. OPEN: never. HALF_OPEN: exactly ONE trial call at a time —
+        concurrent callers are routed to the fallback until the trial resolves."""
+        with self._lock:
+            state = self.state
+            if state == "CLOSED":
+                return True
+            if state == "HALF_OPEN" and not self._trial_in_flight:
+                self._trial_in_flight = True
+                return True
+            return False
 
 
 # Module-level breaker so state persists across calls within a process, mirroring
@@ -137,7 +158,8 @@ def _mock_response(system_prompt: str, user_prompt: str) -> str:
     )
 
 
-def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 1200) -> dict:
+def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 1200,
+             timeout: Optional[float] = None, allow_fallback: bool = True) -> dict:
     """Primary entry point. Returns a dict:
 
     {
@@ -146,6 +168,13 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 1200) -> di
       "text": <response text>,
       "fallback_reason": <str, only present when provider == "ollama_fallback">,
     }
+
+    `timeout` overrides the primary-call timeout (used by latency-sensitive guardrail
+    classifiers). `allow_fallback=False` skips Ollama/mock and returns
+    {"provider": "unavailable", "text": ""} when the primary can't answer in time —
+    the caller decides whether to fail open or closed. A short-timeout failure is NOT
+    counted against the circuit breaker (a slow classifier must not trip it for the
+    main resolution path).
     """
     mode = os.getenv("LLM_MODE", "mock").lower()
 
@@ -163,7 +192,9 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 1200) -> di
             target_url = ANTHROPIC_BASE_URL or "https://api.anthropic.com"
             check_egress_allowed(target_url)  # Control #17 — raises EgressBlockedError if not allowlisted
 
-            client_kwargs = {"api_key": os.environ["ANTHROPIC_API_KEY"], "timeout": 20.0}
+            # max_retries=0: the breaker + Ollama fallback own retry policy; SDK retries would
+            # silently multiply worst-case latency (20s x 3) and defeat the <2s target.
+            client_kwargs = {"api_key": os.environ["ANTHROPIC_API_KEY"], "timeout": timeout or float(os.getenv("LLM_TIMEOUT_SECONDS", "20")), "max_retries": 0}
             if ANTHROPIC_BASE_URL:
                 client_kwargs["base_url"] = ANTHROPIC_BASE_URL
             client = Anthropic(**client_kwargs)
@@ -176,11 +207,20 @@ def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 1200) -> di
             _breaker.record_success()
             return {"provider": "claude", "model": PRIMARY_MODEL, "text": resp.content[0].text}
         except Exception as exc:  # circuit breaker fallback to local Ollama
-            _breaker.record_failure()
+            if timeout is None:
+                _breaker.record_failure()
+            else:
+                _breaker.release_trial()
             logger.warning("Primary Claude call failed (%s); routing to Ollama fallback.", exc)
+            if not allow_fallback:
+                return {"provider": "unavailable", "model": PRIMARY_MODEL, "text": "",
+                        "fallback_reason": str(exc)}
             return _call_ollama_fallback(system_prompt, user_prompt, reason=str(exc))
     else:
         logger.info("Circuit breaker OPEN; routing directly to Ollama fallback.")
+        if not allow_fallback:
+            return {"provider": "unavailable", "model": PRIMARY_MODEL, "text": "",
+                    "fallback_reason": "circuit_breaker_open"}
         return _call_ollama_fallback(system_prompt, user_prompt, reason="circuit_breaker_open")
 
 
@@ -194,6 +234,7 @@ def _call_ollama_fallback(system_prompt: str, user_prompt: str, reason: str) -> 
         ],
     }
     try:
+        check_egress_allowed(OLLAMA_URL)  # Control #17 applies to the fallback path too
         r = httpx.post(OLLAMA_URL, json=payload, timeout=30.0)
         r.raise_for_status()
         return {

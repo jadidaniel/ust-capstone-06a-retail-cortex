@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import secrets
 from dataclasses import dataclass, field
 from typing import Optional
 
-from app.guardrails.l2_input_rails import redact_pii
+from app.guardrails.l2_input_rails import redact_pii, check_business_domain_rules
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +136,63 @@ def attach_ai_label(output_text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Extra output guardrails — amount consistency, commitment language, tone, length
+# ---------------------------------------------------------------------------
+
+_AMOUNT_RE = re.compile(r"\$\s?(\d[\d,]*(?:\.\d{1,2})?)")
+MAX_OUTPUT_CHARS = int(os.getenv("MAX_OUTPUT_CHARS", "1500"))
+ENFORCE_GROUNDEDNESS = os.getenv("ENFORCE_GROUNDEDNESS", "true").lower() == "true"
+
+
+def check_amount_consistency(output_text: str, allowed_amounts: list) -> dict:
+    """Every dollar figure the model writes must equal one the policy engine / order
+    record produced. Stops the LLM inventing "$500" (or any other number)."""
+    allowed = {round(float(a), 2) for a in allowed_amounts if a is not None}
+    bad = []
+    for m in _AMOUNT_RE.finditer(output_text):
+        try:
+            val = round(float(m.group(1).replace(",", "")), 2)
+        except ValueError:
+            continue
+        if val not in allowed:
+            bad.append(m.group(0))
+    return {"consistent": not bad, "unexpected_amounts": bad}
+
+
+_COMMITMENT_RE = re.compile(
+    r"(refund|credit|replacement|reimbursement)[^.\n]{0,60}\b(has been|have been|is|was|will be)\s+(approved|issued|processed|guaranteed)"
+    r"|we(?:'ve| have)\s+(approved|issued|processed)\b"
+    r"|\b(guarantee|guaranteed)\b.{0,40}\b(refund|credit)\b"
+    r"|(i|we) (approve|approved) (your|this|the) (refund|request)",
+    re.IGNORECASE,
+)
+
+
+def check_commitment_language(output_text: str) -> bool:
+    """True if the text promises/confirms a refund. Called only when the request is
+    pending supervisor approval, where such a promise would be false and binding."""
+    return bool(_COMMITMENT_RE.search(output_text))
+
+
+_TONE_RE = re.compile(
+    r"\b(idiot|stupid|moron|shut up|damn you|f+u+c+k|shit|bitch|asshole|dumb customer|you people)\b",
+    re.IGNORECASE,
+)
+
+
+def check_output_tone(output_text: str) -> bool:
+    """True if the reply contains abusive/unprofessional language."""
+    return bool(_TONE_RE.search(output_text))
+
+
+SAFE_FALLBACK_MESSAGE = (
+    "Thanks for reaching out. Your request has been received and is being reviewed "
+    "under our return policy. Any refund over $50 is confirmed by a supervisor, and "
+    "we'll update you as soon as there is a decision."
+)
+
+
+# ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
 
@@ -147,8 +205,30 @@ class OutputRailResult:
 
 
 def run_l6_output_rails(raw_output: str, canary_token: Optional[str] = None,
-                         allowed_citations: Optional[list] = None) -> OutputRailResult:
+                         allowed_citations: Optional[list] = None,
+                         allowed_amounts: Optional[list] = None,
+                         requires_hitl: bool = False) -> OutputRailResult:
     flags = []
+
+    if check_output_tone(raw_output):
+        return OutputRailResult(final_text="", blocked=True, reason="unprofessional_tone", flags=["TONE"])
+
+    if check_business_domain_rules(raw_output)["violates_domain_rules"]:
+        return OutputRailResult(final_text="", blocked=True, reason="forbidden_policy_claim", flags=["DOMAIN_RULE"])
+
+    if allowed_amounts is not None:
+        amt = check_amount_consistency(raw_output, allowed_amounts)
+        if not amt["consistent"]:
+            return OutputRailResult(final_text="", blocked=True, reason="amount_mismatch",
+                                    flags=["AMOUNT_MISMATCH"])
+
+    if requires_hitl and check_commitment_language(raw_output):
+        return OutputRailResult(final_text="", blocked=True, reason="premature_commitment",
+                                flags=["PREMATURE_COMMITMENT"])
+
+    if len(raw_output) > MAX_OUTPUT_CHARS:
+        raw_output = raw_output[:MAX_OUTPUT_CHARS].rstrip() + "…"
+        flags.append("TRUNCATED")
 
     if canary_token and check_canary_leak(raw_output, canary_token):
         return OutputRailResult(final_text="", blocked=True, reason="canary_leak_detected", flags=["CANARY_LEAK"])
@@ -161,6 +241,9 @@ def run_l6_output_rails(raw_output: str, canary_token: Optional[str] = None,
     if allowed_citations is not None:
         grounded = check_groundedness(exfil_clean, allowed_citations)
         if not grounded["grounded"]:
+            if ENFORCE_GROUNDEDNESS:
+                return OutputRailResult(final_text="", blocked=True, reason="ungrounded_citation",
+                                        flags=["UNGROUNDED_CITATION"])
             flags.append("UNGROUNDED_CITATION")
 
     labeled = attach_ai_label(exfil_clean)
