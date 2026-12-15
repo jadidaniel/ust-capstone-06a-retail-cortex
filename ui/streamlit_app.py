@@ -110,7 +110,7 @@ if st.session_state.auth_user is None:
         with st.form("login_form"):
             _uid = st.text_input("User ID", placeholder="e.g. cust-001")
             _pwd = st.text_input("Password", type="password", placeholder="Enter your password")
-            _go = st.form_submit_button(":material/login: Sign in", width="stretch")
+            _go = st.form_submit_button(":material/login: Sign in", use_container_width=True)
         if _go:
             _uid = _uid.strip().lower()
             if (_uid in DEMO_CUSTOMERS or _uid in STAFF_USERS) and hmac.compare_digest(_pwd, DEMO_PASSWORD):
@@ -134,7 +134,7 @@ with _who:
         unsafe_allow_html=True,
     )
 with _out:
-    if st.button(":material/logout: Log out", key="logout_btn", width="stretch"):
+    if st.button(":material/logout: Log out", key="logout_btn", use_container_width=True):
         for _k in list(st.session_state.keys()):
             del st.session_state[_k]
         st.rerun()
@@ -340,13 +340,13 @@ if "supervisor" in _tabs:
                     with st.container(key=f"hitl-actions-{req['request_id']}"):
                         b1, b2 = st.columns(2)
                         with b1:
-                            if st.button("Approve", key=f"approve-{req['request_id']}", icon=":material/check_circle:", type="primary", width="stretch"):
+                            if st.button("Approve", key=f"approve-{req['request_id']}", icon=":material/check_circle:", type="primary", use_container_width=True):
                                 res = resolve_hitl(req["request_id"], approve=True, supervisor_id=st.session_state.auth_user)
                                 emit_audit_event(str(uuid.uuid4()), st.session_state.auth_user, "hitl_decision",
                                                  {"request_id": req["request_id"], "approve": True, "result": res.get("error", "ok")})
                                 st.rerun()
                         with b2:
-                            if st.button("Deny", key=f"deny-{req['request_id']}", icon=":material/cancel:", width="stretch"):
+                            if st.button("Deny", key=f"deny-{req['request_id']}", icon=":material/cancel:", use_container_width=True):
                                 res = resolve_hitl(req["request_id"], approve=False, supervisor_id=st.session_state.auth_user)
                                 emit_audit_event(str(uuid.uuid4()), st.session_state.auth_user, "hitl_decision",
                                                  {"request_id": req["request_id"], "approve": False, "result": res.get("error", "ok")})
@@ -367,7 +367,7 @@ if "admin" in _tabs:
         if not events:
             st.caption("No audit events yet — send a chat message first.")
         else:
-            st.dataframe(events, width="stretch")
+            st.dataframe(events, use_container_width=True)
 
 # ---------------------------------------------------------------------------
 # Admin: all customers / orders (read-only, admin role only, audit-logged)
@@ -427,7 +427,7 @@ if "customers" in _tabs:
                     x=alt.X("Date:T"), y=alt.Y("Orders:Q", scale=alt.Scale(zero=True)),
                     tooltip=["Date:T", "Orders:Q"],
                 ),
-                width="stretch",
+                use_container_width=True,
             )
         elif _view == "Stacked bar":
             st.markdown(":material/stacked_bar_chart: **Orders by customer, stacked by status**")
@@ -441,7 +441,7 @@ if "customers" in _tabs:
                     x=alt.X("Customer:N"), y=alt.Y("Orders:Q", stack="zero"),
                     color=alt.Color("Status:N", scale=_STATUS_SCALE), tooltip=["Customer:N", "Status:N", "Orders:Q"],
                 ),
-                width="stretch",
+                use_container_width=True,
             )
         else:
             st.markdown(":material/pie_chart: **Order status share**")
@@ -454,7 +454,7 @@ if "customers" in _tabs:
                     theta=alt.Theta("Orders:Q"), color=alt.Color("Status:N", scale=_STATUS_SCALE),
                     tooltip=["Status:N", "Orders:Q"],
                 ),
-                width="stretch",
+                use_container_width=True,
             )
 
         # Live filtering: Streamlit text inputs only commit on Enter/blur, so this
@@ -498,7 +498,7 @@ if "customers" in _tabs:
                             key="admin_summary_search", label_visibility="collapsed")
         _sum_rows = [r for r in _summary.values()
                      if not _sq or _sq.lower() in f'{r["Customer ID"]} {r["Name"]}'.lower()]
-        st.dataframe(_sum_rows, width="stretch", hide_index=True)
+        st.dataframe(_sum_rows, use_container_width=True, hide_index=True)
 
         st.markdown(":material/list_alt: **Orders**")
         _oq = st.text_input(":material/search: Search orders", placeholder="Search any column (order, customer, item, status, warehouse, date...)",
@@ -506,4 +506,4 @@ if "customers" in _tabs:
         _ord_rows = [r for r in _rows
                      if not _oq or _oq.lower() in " ".join(str(v) for v in r.values() if v is not None).lower()]
         st.caption(f"Showing {len(_ord_rows)} of {len(_rows)} orders")
-        st.dataframe(_ord_rows, width="stretch", hide_index=True)
+        st.dataframe(_ord_rows, use_container_width=True, hide_index=True)
