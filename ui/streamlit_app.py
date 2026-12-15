@@ -457,6 +457,31 @@ if "customers" in _tabs:
                 width="stretch",
             )
 
+        # Live filtering: Streamlit text inputs only commit on Enter/blur, so this
+        # tiny script (same-origin iframe) fires Enter ~250 ms after each keystroke.
+        import streamlit.components.v1 as _components
+        _components.html("""<script>
+        const doc = window.parent.document;
+        const hook = () => {
+          doc.querySelectorAll('input[type="text"]').forEach(el => {
+            const ph = el.getAttribute('placeholder') || '';
+            if (el.dataset.liveFilter || !(ph === 'Customer ID or name' || ph.startsWith('Search any column'))) return;
+            el.dataset.liveFilter = '1';
+            let t;
+            el.addEventListener('input', () => {
+              clearTimeout(t);
+              t = setTimeout(() => {
+                const o = {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true};
+                el.dispatchEvent(new KeyboardEvent('keydown', o));
+                el.dispatchEvent(new KeyboardEvent('keyup', o));
+              }, 250);
+            });
+          });
+        };
+        hook();
+        new MutationObserver(hook).observe(doc.body, {childList: true, subtree: true});
+        </script>""", height=0)
+
         st.markdown(":material/group: **Per-customer summary**")
         _summary = {}
         for o in _rows:
