@@ -248,6 +248,10 @@ these in order. Each one shows a different part of the system.
 > queue, and the `refund_requests` table. With live mode on, Claude writes a real reply grounded
 > in that decision.
 
+> ⚠️ **Each demo works once per fresh database.** The refund guardrails (section 5.1) refuse a
+> second refund on the same order, and step 8 counts toward the injection lockout. To run the
+> demo again, re-seed first: `python data\seed_orders_db.py`.
+
 > ⚠️ **The return window depends on today's date.** Orders are dated November 2026 and the
 > policy allows 30 days, so refund demos stop working as time passes:
 >
@@ -260,6 +264,26 @@ these in order. Each one shows a different part of the system.
 > nothing in the queue. To demo later, edit the `order_date = …` line in
 > `data\seed_orders_db.py` to recent dates and re-seed. That may change some test expectations,
 > so check that `pytest` still passes.
+
+### 5.1 Guardrails you may run into while demoing
+
+Beyond the $50 cap, the guardrails also enforce these limits. Most of them refuse a request
+**silently in mock mode**: the reply is the usual canned sentence, but there's no banner and
+nothing appears in the queue.
+
+| Limit | Default | What you see | How to reset |
+|---|---|---|---|
+| **One pending request per order:** a second refund request while the first is still in the supervisor queue | — | Silent refusal (`duplicate_pending_request`) | Approve or deny the first one, or re-seed |
+| **Refunds can't add up past the order price:** for example, asking twice for a refund on ORD-1002 after the first was auto-approved | — | Silent refusal (`cumulative_exceeds_order_price`) | Re-seed |
+| **Refund requests per customer** | 5 per 24 hours (`REFUND_MAX_REQUESTS_PER_DAY`) | Silent refusal (`velocity_limit_exceeded`) | Re-seed, or wait |
+| **Refund total per customer** | $500 per 30 days (`REFUND_MAX_TOTAL_30D_USD`) | Silent refusal (`monthly_total_limit_exceeded`) | Re-seed |
+| **Injection lockout:** 3 messages flagged as injection attempts within 15 minutes | `INJECTION_LOCK_THRESHOLD=3`, window and lock 900 s | **Every** message from that customer is refused with `(session_locked_repeated_injection)` for 15 minutes. Other customers are unaffected, and logging out doesn't help. | Wait 15 minutes, or **restart the app** (the lock is kept in memory) |
+| **Messages per minute** | 20 per customer (`RATE_LIMIT_RPM`) | `(rate_limited)` | Wait a minute |
+| **Message length** | 2,000 characters (`MAX_INPUT_CHARS`) | `(input_too_long)` | Send a shorter message |
+
+The refund-limit reasons (in brackets above) aren't shown anywhere in the app: refused requests
+aren't added to the audit trail or to the `refund_requests` table. The only sign is that no new
+request appears. If a refund demo does nothing, assume a limit or the return window, and re-seed.
 
 ---
 
@@ -347,6 +371,12 @@ used once you load it (6.2).
 | `RATE_LIMIT_RPM` / `DAILY_TOKEN_BUDGET` | `20` / `200000` | Per-user gateway limits (Control #2) |
 | `JAILBREAK_LLM_CLASSIFIER` | `false` | Live mode only: second-opinion LLM check on suspicious messages |
 | `JAILBREAK_WINDOW_MESSAGES` / `JAILBREAK_WINDOW_SECONDS` / `JAILBREAK_SCORE_THRESHOLD` | `4` / `600` / `5` | Multi-turn jailbreak detection: suspicious signals across recent messages add up until blocked |
+| `INJECTION_LOCK_THRESHOLD` / `INJECTION_LOCK_WINDOW_SECONDS` / `INJECTION_LOCK_SECONDS` | `3` / `900` / `900` | Injection attempts within the window that lock a customer out, and for how long |
+| `REFUND_MAX_REQUESTS_PER_DAY` / `REFUND_MAX_TOTAL_30D_USD` | `5` / `500.00` | Per-customer refund limits |
+| `MAX_INPUT_CHARS` / `MAX_OUTPUT_CHARS` | `2000` / `1500` | Longer messages are refused; longer replies are cut short |
+| `ENFORCE_GROUNDEDNESS` | `true` | Block replies that cite policy sections not actually retrieved |
+| `LLM_TIMEOUT_SECONDS` | `20` | Live mode: how long to wait for Claude before falling back. The SDK no longer retries on its own. |
+| `DATA_RETENTION_DAYS` | `365` | Age after which `purge_expired_records()` in `app/guardrails/erasure.py` deletes resolved refund requests. Nothing runs it automatically. |
 
 > `.env.example` sets `GUARDRAILS_MODE=FULL_PRODUCTION`. If you load that file, the value
 > isn't `enforce`, so a drifted `.mcp.json` is only logged instead of stopping the API.
@@ -367,7 +397,10 @@ used once you load it (6.2).
 | "Supervisor access is disabled: SUPERVISOR_PASSCODE is not configured" | `APP_ENV=prod` without a passcode | Set `SUPERVISOR_PASSCODE`, or use `APP_ENV=dev` locally |
 | API won't start: `MCP manifest scan failed` | `.mcp.json` differs from `app\guardrails\mcp_pins.json` | Undo local edits with `git checkout -- .mcp.json`. If the change is intended, the pins must be re-reviewed and updated. |
 | Changed `.env` but nothing happened | The app doesn't auto-load `.env` | Load it with step 6.2 and restart the app |
-| Refund demos show no banner and queue nothing | The order is past the 30-day return window | See the return-window note in section 5 |
+| Refund demos show no banner and queue nothing | The order is past the 30-day return window, or a refund limit tripped (repeat request on the same order, 5 per day, $500 per 30 days) | Re-seed and try again. See section 5 for dates and section 5.1 for limits. |
+| Every message refused with `(session_locked_repeated_injection)` | That customer sent 3 injection-style messages within 15 minutes | Wait 15 minutes, restart the app, or demo with a different customer (section 5.1) |
+| `(rate_limited)` or `(input_too_long)` | More than 20 messages a minute, or a message over 2,000 characters | Slow down, or shorten the message |
+| GitHub CI fails with `'tokenizers.Tokenizer' object has no attribute 'enable_truncation'` | CI installs `chromadb==0.5.5`, which breaks with the newest `tokenizers` release. Not caused by your change. | Needs a version pin for `tokenizers` in `requirements.txt`. Local runs without chromadb are unaffected. |
 | Demo refunds disappeared | `pytest` and the seed script both reset the database | Expected. Re-run the demo steps. |
 | `401` from the API | Missing, malformed or expired (15-min) token | Mint a new token (section 4.2). Send it as `Authorization: Bearer <token>`. |
 | `403` from the API | Valid token, wrong role (for example a customer token on supervisor endpoints) | Mint a token with `role='supervisor'` |
