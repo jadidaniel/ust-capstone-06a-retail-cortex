@@ -67,7 +67,12 @@ STAFF_USERS = {
     "supervisor": ("Supervisor", "supervisor"),
 }
 
-_graph = build_graph()
+@st.cache_resource(show_spinner=False)
+def _get_graph():
+    return build_graph()
+
+
+_graph = _get_graph()  # built once per server process, not on every rerun
 
 # ---------------------------------------------------------------------------
 # Presentation layer only (CSS + static header). No business logic lives here.
@@ -95,7 +100,10 @@ if "auth_user" not in st.session_state:
     st.session_state.auth_user = None
 
 if st.session_state.auth_user is None:
-    _l, _mid, _r = st.columns([1, 1.4, 1])
+    # Everything lives in one st.empty() slot so it can be wiped the instant the login
+    # succeeds; otherwise the narrow login column lingers (stale) while the full app renders.
+    _login_slot = st.empty()
+    _l, _mid, _r = _login_slot.container().columns([1, 1.4, 1])
     with _mid:
         st.markdown(
             """
@@ -116,6 +124,7 @@ if st.session_state.auth_user is None:
             if (_uid in DEMO_CUSTOMERS or _uid in STAFF_USERS) and hmac.compare_digest(_pwd, DEMO_PASSWORD):
                 st.session_state.auth_user = _uid
                 st.session_state.chat_history = []
+                _login_slot.empty()
                 st.rerun()
             else:
                 st.error("Invalid user ID or password.", icon=":material/error:")
