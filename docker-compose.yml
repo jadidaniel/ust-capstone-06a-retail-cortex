@@ -1,0 +1,49 @@
+# docker-compose.yml — local/dev stack. Production stack is docker-compose.prod.yml.
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      - LLM_MODE=${LLM_MODE:-mock}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/srv/app/data
+      - ./logs:/srv/app/logs
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import httpx; httpx.get('http://localhost:8000/healthz').raise_for_status()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    env_file: .env
+    environment:
+      - LLM_MODE=${LLM_MODE:-mock}
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/srv/app/data
+      - ./logs:/srv/app/logs
+    depends_on:
+      - api
+
+  # Local Ollama fallback daemon. Only needed when LLM_MODE=live and you want the
+  # circuit breaker's fallback path to be real rather than mock.
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    profiles: ["live-fallback"]
+
+volumes:
+  ollama_data:
