@@ -12,6 +12,12 @@ python-dotenv==1.0.1
 # Agent orchestration + RAG
 langgraph==0.2.28
 chromadb==0.5.5
+# chromadb 0.5.5's bundled ONNX embedding function calls the older
+# tokenizer.enable_truncation() API; tokenizers>=0.22 reworked that surface
+# and breaks chromadb's lazy-loaded default embedding function with
+# AttributeError: 'tokenizers.Tokenizer' object has no attribute 'enable_truncation'.
+# Pin below the breaking change until chromadb ships a compatible release.
+tokenizers<0.22,>=0.20
 
 # Data
 duckdb==1.1.0
